@@ -1,16 +1,40 @@
 import { app } from "../../scripts/app.js";
 
-const DENIED_MESSAGE = "您不能取消任务";
+const DEFAULT_DENIED_MESSAGE = "您不能取消任务";
 const DENIED_CODE = "queue_ip_guard";
 
-function isGuardDenial(error) {
-    const message = error instanceof Error ? error.message : String(error ?? "");
-    return message.includes("403") && (message.includes(DENIED_CODE) || message.includes(DENIED_MESSAGE));
+function messageFromPayload(payload) {
+    if (payload && typeof payload.error === "string" && payload.error.trim()) {
+        return payload.error;
+    }
+    return DEFAULT_DENIED_MESSAGE;
+}
+
+function deniedMessageFromText(text) {
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) {
+        return "";
+    }
+    try {
+        const payload = JSON.parse(text.slice(start, end + 1));
+        if (!payload || payload.code !== DENIED_CODE) {
+            return "";
+        }
+        return messageFromPayload(payload);
+    } catch {
+        return "";
+    }
 }
 
 function asDeniedError(error) {
-    if (isGuardDenial(error)) {
-        return new Error(DENIED_MESSAGE);
+    const message = error instanceof Error ? error.message : String(error ?? "");
+    const denied = deniedMessageFromText(message);
+    if (denied) {
+        return new Error(denied);
+    }
+    if (message.includes("403") && message.includes(DENIED_CODE)) {
+        return new Error(DEFAULT_DENIED_MESSAGE);
     }
     return error;
 }
@@ -28,7 +52,7 @@ function legacyGuardRoute(route) {
 
 let lastDeniedNoticeAt = 0;
 
-function showDenied() {
+function showDenied(message) {
     const now = Date.now();
     if (now - lastDeniedNoticeAt < 1500) {
         return;
@@ -38,21 +62,24 @@ function showDenied() {
     if (toast && typeof toast.add === "function") {
         toast.add({
             severity: "error",
-            summary: DENIED_MESSAGE,
+            summary: message,
             life: 4000,
         });
     }
 }
 
-async function isGuardResponse(response) {
+async function deniedMessageFromResponse(response) {
     if (!response || response.status !== 403 || typeof response.clone !== "function") {
-        return false;
+        return "";
     }
     try {
         const payload = await response.clone().json();
-        return Boolean(payload) && (payload.code === DENIED_CODE || payload.error === DENIED_MESSAGE);
+        if (!payload || payload.code !== DENIED_CODE) {
+            return "";
+        }
+        return messageFromPayload(payload);
     } catch {
-        return false;
+        return "";
     }
 }
 
@@ -91,8 +118,11 @@ app.registerExtension({
             api.fetchApi = async function (route, options) {
                 const response = await fetchApi(route, options);
                 const method = String(options?.method ?? "GET").toUpperCase();
-                if (method === "POST" && legacyGuardRoute(route) && await isGuardResponse(response)) {
-                    showDenied();
+                if (method === "POST" && legacyGuardRoute(route)) {
+                    const denied = await deniedMessageFromResponse(response);
+                    if (denied) {
+                        showDenied(denied);
+                    }
                 }
                 return response;
             };
@@ -105,8 +135,9 @@ app.registerExtension({
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ clear: true }),
                 });
-                if (await isGuardResponse(response)) {
-                    const error = new Error(DENIED_MESSAGE);
+                const denied = await deniedMessageFromResponse(response);
+                if (denied) {
+                    const error = new Error(denied);
                     error.queueIpGuard = true;
                     throw error;
                 }

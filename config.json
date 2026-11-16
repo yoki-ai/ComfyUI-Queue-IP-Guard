@@ -1,5 +1,6 @@
 {
   "allowed_ips": ["127.0.0.1", "::1", "188.188.0.149"],
   "block_interrupt": true,
-  "block_queue_delete": true
+  "block_queue_delete": true,
+  "deny_message": "您没有取消任务的权限"
 }

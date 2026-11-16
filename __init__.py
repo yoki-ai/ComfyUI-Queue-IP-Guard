@@ -20,13 +20,9 @@ _DEFAULT_CONFIG = {
     "allowed_ips": ["127.0.0.1", "::1"],
     "block_interrupt": True,
     "block_queue_delete": True,
+    "deny_message": "您不能取消任务",
 }
-
-_DENY_MESSAGE = "您不能取消任务"
-_DENY_BODY = {
-    "error": _DENY_MESSAGE,
-    "code": "queue_ip_guard",
-}
+_DENY_CODE = "queue_ip_guard"
 
 
 def _load_config():
@@ -36,19 +32,11 @@ def _load_config():
             data = json.load(handle)
     except (OSError, json.JSONDecodeError) as exc:
         _log.warning("Failed to read %s (%s); using default policy.", CONFIG_PATH, exc)
-        return {
-            "allowed_ips": list(_DEFAULT_CONFIG["allowed_ips"]),
-            "block_interrupt": _DEFAULT_CONFIG["block_interrupt"],
-            "block_queue_delete": _DEFAULT_CONFIG["block_queue_delete"],
-        }
+        return _fallback_config()
 
     if not isinstance(data, dict):
         _log.warning("config.json must be a JSON object; using default policy.")
-        return {
-            "allowed_ips": list(_DEFAULT_CONFIG["allowed_ips"]),
-            "block_interrupt": _DEFAULT_CONFIG["block_interrupt"],
-            "block_queue_delete": _DEFAULT_CONFIG["block_queue_delete"],
-        }
+        return _fallback_config()
 
     allowed = data.get("allowed_ips", _DEFAULT_CONFIG["allowed_ips"])
     if isinstance(allowed, list):
@@ -68,7 +56,27 @@ def _load_config():
         "allowed_ips": allowed_ips,
         "block_interrupt": flag("block_interrupt"),
         "block_queue_delete": flag("block_queue_delete"),
+        "deny_message": _deny_message(data),
     }
+
+
+def _fallback_config():
+    return {
+        "allowed_ips": list(_DEFAULT_CONFIG["allowed_ips"]),
+        "block_interrupt": _DEFAULT_CONFIG["block_interrupt"],
+        "block_queue_delete": _DEFAULT_CONFIG["block_queue_delete"],
+        "deny_message": _DEFAULT_CONFIG["deny_message"],
+    }
+
+
+def _deny_message(data):
+    if "deny_message" not in data:
+        return _DEFAULT_CONFIG["deny_message"]
+    value = data.get("deny_message")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    _log.warning("deny_message must be a non-empty string; using the default message.")
+    return _DEFAULT_CONFIG["deny_message"]
 
 
 def _client_ip(request: web.Request) -> str:
@@ -206,7 +214,7 @@ def _write_block_log(request: web.Request, ip: str, action: str):
         _log.warning("Failed to write %s (%s).", LOG_PATH, exc)
 
 
-def _deny(request: web.Request, ip: str, action: str) -> web.Response:
+def _deny(request: web.Request, ip: str, action: str, message: str) -> web.Response:
     _write_block_log(request, ip, action)
     _log.warning(
         "Blocked %s %s from %s",
@@ -214,7 +222,8 @@ def _deny(request: web.Request, ip: str, action: str) -> web.Response:
         request.path,
         ip or "unknown",
     )
-    return web.json_response(_DENY_BODY, status=403, dumps=lambda data: json.dumps(data, ensure_ascii=False))
+    body = {"error": message, "code": _DENY_CODE}
+    return web.json_response(body, status=403, dumps=lambda data: json.dumps(data, ensure_ascii=False))
 
 
 @web.middleware
@@ -234,21 +243,21 @@ async def queue_ip_guard(request: web.Request, handler):
 
     if path == "/interrupt":
         if config["block_interrupt"]:
-            return _deny(request, ip, "interrupt")
+            return _deny(request, ip, "interrupt", config["deny_message"])
         return await handler(request)
 
     if path == "/queue":
         if config["block_queue_delete"] and await _queue_body_modifies(request):
-            return _deny(request, ip, "queue_delete")
+            return _deny(request, ip, "queue_delete", config["deny_message"])
         return await handler(request)
 
     if job_id is not None:
         if _single_job_blocked(job_id, config):
-            return _deny(request, ip, "job_cancel")
+            return _deny(request, ip, "job_cancel", config["deny_message"])
         return await handler(request)
 
     if await _batch_cancel_blocked(request, config):
-        return _deny(request, ip, "jobs_cancel")
+        return _deny(request, ip, "jobs_cancel", config["deny_message"])
     return await handler(request)
 
 

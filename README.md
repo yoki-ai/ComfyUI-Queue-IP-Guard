@@ -15,6 +15,7 @@
 | `allowed_ips` | `["127.0.0.1", "::1"]` | 允许执行受保护操作的客户端 IP，字符串精确匹配 |
 | `block_interrupt` | `true` | 拦截取消正在执行的任务 |
 | `block_queue_delete` | `true` | 拦截删除或清空等待队列 |
+| `deny_message` | `您不能取消任务` | 拦截后前端弹出的提示文字 |
 
 对应请求：
 
@@ -37,10 +38,10 @@ proxy_set_header X-Forwarded-For $remote_addr;
 
 ## 拒绝时
 
-终端会打印带来源 IP 的警告。前端取消或清理队列被拒绝时，只弹出「您不能取消任务」，不会再弹出「已确认：待处理任务已删除」。同时返回 HTTP 403：
+终端会打印带来源 IP 的警告。前端取消或清理队列被拒绝时，只弹出 `deny_message` 的内容，不会再弹出「已确认：待处理任务已删除」。同时返回 HTTP 403：
 
 ```json
-{"error": "您不能取消任务", "code": "queue_ip_guard"}
+{"error": "<deny_message>", "code": "queue_ip_guard"}
 ```
 
 每次拦截成功会追加一行到插件目录下的 `blocked.log`，包含时间、判定 IP、连接对端、`X-Forwarded-For`、请求方法和路径。该文件由运行时生成，已写入 `.gitignore`。
