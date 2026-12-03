@@ -4,5 +4,5 @@
   "block_queue_delete": true,
   "deny_message": "您没有取消任务的权限",
   "block_prompt_submit": false,
-  "prompt_deny_message": "??????????"
+  "prompt_deny_message": "当前无法提交新的任务"
 }
