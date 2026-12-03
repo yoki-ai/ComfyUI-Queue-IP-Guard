@@ -15,16 +15,25 @@
 | `allowed_ips` | `["127.0.0.1", "::1"]` | 允许执行受保护操作的客户端 IP，字符串精确匹配 |
 | `block_interrupt` | `true` | 拦截取消正在执行的任务 |
 | `block_queue_delete` | `true` | 拦截删除或清空等待队列 |
-| `deny_message` | `您不能取消任务` | 拦截后前端弹出的提示文字 |
+| `block_prompt_submit` | `false` | 开启后禁止非白名单 IP 提交新任务（也可由白名单用户在前端“任务历史”面板中通过「锁定提交」开关实时切换） |
+| `deny_message` | `您不能取消任务` | 拦截取消/清空队列时前端弹出的提示文字 |
+| `prompt_deny_message` | `当前无法提交新的任务` | 拦截提交新任务时前端弹出的提示文字 |
 
 对应请求：
 
 - `block_interrupt`：`POST /interrupt`、`POST /api/interrupt`，以及会打断正在执行任务的 `POST /api/jobs/{job_id}/cancel`、`POST /api/jobs/cancel`
 - `block_queue_delete`：请求体含 `clear` 或 `delete` 的 `POST /queue`、`POST /api/queue`，以及会删掉等待任务的上述两个 jobs 接口
+- `block_prompt_submit`：`POST /prompt`、`POST /api/prompt`
 
-`POST /api/interrupt` 与 `POST /interrupt` 使用同一套规则，`POST /api/queue` 与 `POST /queue` 使用同一套规则。这是给会自动加上 `/api` 前缀的前端准备的，白名单、开关和拒绝内容不变。
+## 任务提交限制开关（白名单专属）
 
-`GET /queue`、`POST /prompt`，以及不含 `clear` / `delete` 的 `POST /queue` 和 `POST /api/queue` 会原样放行。已经结束、不在队列里的任务，取消请求也会放行。
+- 白名单 IP 打开左侧 **「任务历史」** 面板时，会在顶部 **「全部」「已完成」** 右侧看到 **「锁定提交」** 开关；非白名单用户不可见。
+- 点击开关会调用 `POST /api/queue_ip_guard/prompt_lock` 持久化到 `config.json`（`block_prompt_submit`），并通过 WebSocket 实时同步到其他已打开的白名单页面。
+- 非白名单用户即使直接请求 `POST /api/queue_ip_guard/prompt_lock` 也会被返回 HTTP 403 并记入 `blocked.log`。
+
+`POST /api/interrupt` 与 `POST /interrupt` 使用同一套规则，`POST /api/queue` 与 `POST /queue` 使用同一套规则，`POST /api/prompt` 与 `POST /prompt` 使用同一套规则。
+
+`GET /queue`，以及不含 `clear` / `delete` 的 `POST /queue` 和 `POST /api/queue` 会原样放行。已经结束、不在队列里的任务，取消请求也会放行。`block_prompt_submit` 为 `false` 时，`POST /prompt` 也会原样放行。
 
 ## 客户端 IP
 
