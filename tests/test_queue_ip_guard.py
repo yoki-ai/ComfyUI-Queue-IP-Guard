@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
 
@@ -22,7 +23,11 @@ def _load_plugin():
     )
     mod = importlib.util.module_from_spec(spec)
     sys.modules[MOD_NAME] = mod
-    spec.loader.exec_module(mod)
+    # Isolate plugin tests from ComfyUI startup and GPU/model imports.
+    server_stub = types.ModuleType("server")
+    server_stub.PromptServer = types.SimpleNamespace(instance=None)
+    with patch.dict(sys.modules, {"server": server_stub}):
+        spec.loader.exec_module(mod)
     return mod
 
 
@@ -31,6 +36,11 @@ guard_mod = _load_plugin()
 
 class TestQueueIPGuard(AioHTTPTestCase):
     async def get_application(self):
+        server_stub = types.ModuleType("server")
+        server_stub.PromptServer = types.SimpleNamespace(instance=None)
+        server_patch = patch.dict(sys.modules, {"server": server_stub})
+        server_patch.start()
+        self.addCleanup(server_patch.stop)
         self._tmpdir = tempfile.TemporaryDirectory()
         self.config_path = os.path.join(self._tmpdir.name, "config.json")
         self.log_path = os.path.join(self._tmpdir.name, "blocked.log")

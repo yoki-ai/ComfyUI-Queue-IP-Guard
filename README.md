@@ -27,9 +27,20 @@
 
 ## 任务提交限制开关（白名单专属）
 
-- 白名单 IP 打开左侧 **「任务历史」** 面板时，会在顶部 **「全部」「已完成」** 右侧看到 **「锁定提交」** 开关；非白名单用户不可见。
+- 白名单 IP 打开 **「任务历史」** 面板时，会在 **「全部」「已完成」** 所在行看到 **「锁定提交」** 开关；非白名单用户不可见。
 - 点击开关会调用 `POST /api/queue_ip_guard/prompt_lock` 持久化到 `config.json`（`block_prompt_submit`），并通过 WebSocket 实时同步到其他已打开的白名单页面。
 - 非白名单用户即使直接请求 `POST /api/queue_ip_guard/prompt_lock` 也会被返回 HTTP 403 并记入 `blocked.log`。
+
+### 当前本地版本适配
+
+适配环境：ComfyUI **0.7.0**，`comfyui-frontend-package` **1.35.9**；新功能基于上游提交 `30cf44b`。
+
+- 此版本通过顶部操作栏的历史图标展开任务队列浮层，开关挂载在浮层的「全部 / 已完成」筛选行；保留上游 `job-history-sidebar` 的挂载逻辑。
+- 保留任务取消、队列删除/清空拦截、原有白名单和自定义拒绝提示。新增配置默认关闭提交限制，不影响原有提交行为。
+- WebSocket 重连后重新读取后端状态，补齐断线期间的开关变更；没有白名单权限时不显示开关。
+- 所有适配均位于本插件目录，无需修改 ComfyUI 源码或已安装的前端文件。更新后重启 ComfyUI，并在浏览器强制刷新一次。
+
+验证：`python -m unittest discover -s tests -v`。前端 DOM 回归测试为 `node --test tests/test_queue_ip_guard_frontend.cjs`，需在测试环境提供 `jsdom@26`（可通过 `NODE_PATH` 指向临时依赖目录，无需安装到插件中）。
 
 `POST /api/interrupt` 与 `POST /interrupt` 使用同一套规则，`POST /api/queue` 与 `POST /queue` 使用同一套规则，`POST /api/prompt` 与 `POST /prompt` 使用同一套规则。
 

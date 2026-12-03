@@ -167,6 +167,22 @@ function findJobHistoryTabRow(sidebar) {
     return null;
 }
 
+function findPromptLockRow() {
+    const sidebar = document.querySelector('[data-testid="job-history-sidebar"]');
+    if (sidebar) {
+        return findJobHistoryTabRow(sidebar);
+    }
+
+    // Local frontend 1.35.9: QueueProgressOverlay > QueueOverlayExpanded >
+    // JobFiltersBar. Scope the class selector to the queue overlay so other
+    // horizontally scrolling panels cannot receive the switch.
+    const overlay = document.querySelector(
+        '.pointer-events-auto.w-\\[350px\\].max-h-\\[60vh\\]'
+    );
+    const tabs = overlay?.querySelector('div.overflow-x-auto > div.inline-flex.whitespace-nowrap');
+    return tabs?.parentElement?.parentElement ?? null;
+}
+
 function createPromptLockController(api) {
     const state = {
         allowed: false,
@@ -227,18 +243,13 @@ function createPromptLockController(api) {
         if (!state.allowed) {
             return;
         }
-        const sidebar = document.querySelector('[data-testid="job-history-sidebar"]');
-        if (!sidebar) {
+        const row = findPromptLockRow();
+        if (!row) {
             return;
         }
-        const existing = sidebar.querySelector(`[${SWITCH_ATTR}="1"]`);
+        const existing = row.querySelector(`[${SWITCH_ATTR}="1"]`);
         if (existing) {
             updateButtonVisual(existing);
-            return;
-        }
-
-        const row = findJobHistoryTabRow(sidebar);
-        if (!row) {
             return;
         }
 
@@ -248,6 +259,7 @@ function createPromptLockController(api) {
         const button = document.createElement("button");
         button.type = "button";
         button.setAttribute("role", "switch");
+        button.setAttribute("aria-label", "锁定提交");
         button.setAttribute(SWITCH_ATTR, "1");
         button.innerHTML =
             '<span class="qig-label">锁定提交</span>' +
@@ -271,7 +283,7 @@ function createPromptLockController(api) {
         mountIntoSidebar();
     }
 
-    async function init() {
+    async function refreshStatus() {
         try {
             const response = await api.fetchApi("/queue_ip_guard/status");
             if (!response.ok) {
@@ -279,24 +291,31 @@ function createPromptLockController(api) {
             }
             const payload = await response.json();
             if (!payload || payload.is_allowed !== true) {
+                state.allowed = false;
+                document.querySelectorAll(`[${SWITCH_ATTR}="1"]`).forEach((button) => button.remove());
                 return;
             }
             state.allowed = true;
             state.enabled = Boolean(payload.block_prompt_submit);
             startObserver();
-
-            if (typeof api.addEventListener === "function") {
-                api.addEventListener("queue_ip_guard.state", (event) => {
-                    const detail = event?.detail;
-                    if (detail && typeof detail.block_prompt_submit === "boolean") {
-                        state.enabled = detail.block_prompt_submit;
-                        syncAllButtons();
-                    }
-                });
-            }
+            syncAllButtons();
         } catch {
             // Silently ignore if the backend route is unavailable.
         }
+    }
+
+    async function init() {
+        if (typeof api.addEventListener === "function") {
+            api.addEventListener("queue_ip_guard.state", (event) => {
+                const detail = event?.detail;
+                if (detail && typeof detail.block_prompt_submit === "boolean") {
+                    state.enabled = detail.block_prompt_submit;
+                    syncAllButtons();
+                }
+            });
+            api.addEventListener("reconnected", () => void refreshStatus());
+        }
+        await refreshStatus();
     }
 
     return { init };
